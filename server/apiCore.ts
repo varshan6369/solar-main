@@ -23,6 +23,13 @@ import {
   parseVizieRTsvCatalog,
   PLANCK_H0_KM_S_MPC,
 } from '../src/astronomy/galaxyCatalog.js';
+import {
+  FALLBACK_SBDB_NOTABLE,
+  parseSbdbObjectResponse,
+  sanitizeSbdbQuery,
+  SBDB_NOTABLE_QUERIES,
+  type SbdbBodyRecord,
+} from '../src/astronomy/sbdbCatalog.js';
 
 const USER_AGENT = 'Helios-3D-Astronomy-Explorer/1.0 (https://lucifer-solar.vercel.app)';
 const AU_KM = 149_597_870.7;
@@ -1554,6 +1561,130 @@ async function handleApiRequestInner(
     }
 
     sendJson(res, 200, LANDMARK_GALAXY_CATALOG, 'no-store, max-age=0');
+    return;
+  }
+
+  // ── 12. JPL Small-Body Database (SBDB) Lookup & Notable Catalog ──────────
+  if (pathname === '/api/jpl/sbdb') {
+    const preset = (url.searchParams.get('preset') || '').trim().toLowerCase();
+    const rawSstr = url.searchParams.get('sstr');
+
+    if (preset === 'notable' || (!rawSstr && !preset)) {
+      const cacheKey = 'sbdb:notable';
+      const hit = getCached(cacheKey, bypass);
+      if (hit) {
+        sendJson(res, 200, hit, buildCacheHeader(bypass, 21600, 43200));
+        return;
+      }
+
+      let liveCount = 0;
+      const settled = await Promise.all(
+        SBDB_NOTABLE_QUERIES.map(async (q, idx) => {
+          const fallback = FALLBACK_SBDB_NOTABLE[idx] ?? null;
+          try {
+            const { ok, data } = await fetchJsonWithTimeout(
+              `https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=${encodeURIComponent(q)}&phys-par=1&ca-data=1`,
+              fetchImpl,
+              6500
+            );
+            const parsed = ok ? parseSbdbObjectResponse(data) : null;
+            if (parsed) {
+              liveCount++;
+              return parsed;
+            }
+          } catch {
+            // fallback per entry
+          }
+          return fallback;
+        })
+      );
+      const bodies = settled.filter((x): x is SbdbBodyRecord => x !== null);
+      const payload = {
+        source: liveCount > 0 ? ('live' as const) : ('offline' as const),
+        fetchedAtIso: new Date().toISOString(),
+        bodies,
+      };
+      if (liveCount > 0) {
+        setCached(cacheKey, payload, 6 * 3600_000);
+        sendJson(res, 200, payload, buildCacheHeader(bypass, 21600, 43200));
+      } else {
+        sendJson(res, 200, payload, 'no-store, max-age=0');
+      }
+      return;
+    }
+
+    const cleanQ = sanitizeSbdbQuery(rawSstr ?? '');
+    if (!cleanQ) {
+      sendJson(res, 400, { error: 'Invalid SBDB query string.' }, 'no-store, max-age=0');
+      return;
+    }
+
+    const itemKey = `sbdb:item:${cleanQ.toLowerCase()}`;
+    const itemHit = getCached(itemKey, bypass);
+    if (itemHit) {
+      sendJson(res, 200, itemHit, buildCacheHeader(bypass, 21600, 43200));
+      return;
+    }
+
+    try {
+      const { ok, data } = await fetchJsonWithTimeout(
+        `https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=${encodeURIComponent(cleanQ)}&phys-par=1&ca-data=1`,
+        fetchImpl,
+        7500
+      );
+      const parsed = ok ? parseSbdbObjectResponse(data) : null;
+      if (parsed) {
+        const payload = {
+          source: 'live' as const,
+          query: cleanQ,
+          fetchedAtIso: new Date().toISOString(),
+          body: parsed,
+        };
+        setCached(itemKey, payload, 6 * 3600_000);
+        sendJson(res, 200, payload, buildCacheHeader(bypass, 21600, 43200));
+        return;
+      }
+      if (ok && data && typeof data === 'object' && 'message' in data) {
+        sendJson(
+          res,
+          200,
+          {
+            source: 'live' as const,
+            query: cleanQ,
+            fetchedAtIso: new Date().toISOString(),
+            body: null,
+            message: String((data as { message?: string }).message || 'Object not found in JPL SBDB.'),
+          },
+          'no-store, max-age=0'
+        );
+        return;
+      }
+    } catch {
+      // fall through to curated offline match
+    }
+
+    const ql = cleanQ.toLowerCase();
+    const localMatch =
+      FALLBACK_SBDB_NOTABLE.find(
+        (b) =>
+          b.des.toLowerCase() === ql ||
+          b.fullName.toLowerCase().includes(ql) ||
+          b.shortName.toLowerCase().includes(ql)
+      ) ?? null;
+    sendJson(
+      res,
+      200,
+      {
+        source: 'offline' as const,
+        query: cleanQ,
+        fetchedAtIso: new Date().toISOString(),
+        body: localMatch,
+        message: localMatch
+          ? 'JPL SBDB live query unavailable — displaying verified JPL reference parameters.'
+          : 'JPL SBDB live query unavailable for this designation right now.',
+      },
+      'no-store, max-age=0'
+    );
     return;
   }
 

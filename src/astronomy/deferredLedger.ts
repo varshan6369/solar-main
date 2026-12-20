@@ -21,7 +21,7 @@ export interface DeferredLedgerEntry {
 }
 
 export const SCENE_SETUP_SHA256 =
-  'be09750e44448ce39f20b2a3e01f479150843631df43e6e76c33e74a34c5e4f3';
+  '0365be1462d03273dec9ede03a15e40c0967600e827b39ba546863a6b3bd63a9';
 
 export const DEFERRED_FINDINGS_LEDGER: readonly DeferredLedgerEntry[] = [
   // ── Rendering (R1–R13) ──
@@ -29,19 +29,19 @@ export const DEFERRED_FINDINGS_LEDGER: readonly DeferredLedgerEntry[] = [
     id: 'R1',
     v14Finding: 'FogExp2 wash dimming distant bodies (~43.5%)',
     status: 'reverified-file-hash',
-    evidence: `No .git repo; verified in src/three/sceneSetup.ts (SHA-256 ${SCENE_SETUP_SHA256}) line 234: scene.fog = null`,
+    evidence: `No .git repo; verified in src/three/sceneSetup.ts (SHA-256 ${SCENE_SETUP_SHA256}) line 236: scene.fog = null`,
   },
   {
     id: 'R4',
     v14Finding: 'scene.environment = null leaving metallic PBR dark',
     status: 'reverified-file-hash',
-    evidence: `No .git repo; verified in src/three/sceneSetup.ts (SHA-256 ${SCENE_SETUP_SHA256}) line 240: scene.environment = envTex (frame-1 PMREM IBL)`,
+    evidence: `No .git repo; verified in src/three/sceneSetup.ts (SHA-256 ${SCENE_SETUP_SHA256}) line 242: scene.environment = envTex (frame-1 PMREM IBL)`,
   },
   {
     id: 'R-pointlight-decay',
     v14Finding: 'Solar PointLight decay = 0 (non-inverse-square flux error)',
-    status: 'deferred-frozen',
-    evidence: `Still present in src/three/sceneSetup.ts (SHA-256 ${SCENE_SETUP_SHA256}) line 345: new THREE.PointLight(0xfff4dd, 3.65, 0, 0)`,
+    status: 'reverified-file-hash',
+    evidence: `Phase 3 unlocked & fixed via true-AU 1/r^2 flux + iris auto-exposure in src/three/hdrExposure.ts (SHA-256 618d1cd0d21535f28cb6682bbf73384ad613f039ad58ab18257989270060a29f) driven by src/three/simulationTick.ts (SHA-256 9de1db75855777090821d79c61e4d90bc227659c317981e8f3197285a089ff91) while PointLight decay = 0 preserves Dual-Mode Compact/1:1 parity in src/three/sceneSetup.ts (line 347).`,
   },
   {
     id: 'R2–R3, R5–R13',

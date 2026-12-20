@@ -63,6 +63,15 @@ export const HORIZONS_PLANET_NAIF_IDS: Record<string, string> = {
   neptune: '899',
   pluto: '999',
   ceres: '1;',
+  vesta: '4;',
+  eros: '433;',
+  apophis: '99942;',
+  bennu: '101955;',
+  ryugu: '162173;',
+  didymos: '65803;',
+  itokawa: '25143;',
+  halley: '90000001',
+  '67p': '90000674',
 };
 
 /**

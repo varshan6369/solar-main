@@ -5,14 +5,17 @@ import {
   Globe,
   Image as ImageIcon,
   Navigation,
+  Orbit,
   Radio,
   RefreshCw,
   Satellite,
+  Search,
   Sun,
   Moon,
   X,
 } from 'lucide-react';
 import type { CelestialBodyId, SpacecraftId } from '../astronomy/planetsData';
+import type { SbdbBodyRecord } from '../astronomy/sbdbCatalog';
 import {
   EclipsePrediction,
   searchNextLunarEclipse,
@@ -21,7 +24,7 @@ import {
 
 import { TelescopeMediaStrip } from './TelescopeMediaStrip';
 
-type FeedTab = 'neos' | 'missions' | 'telescope' | 'apod' | 'epic' | 'eclipses';
+type FeedTab = 'neos' | 'sbdb' | 'missions' | 'telescope' | 'apod' | 'epic' | 'eclipses';
 
 interface NeoItem {
   id: string;
@@ -91,6 +94,27 @@ export const LiveFeedsDrawer: React.FC<LiveFeedsDrawerProps> = ({
   const [neosMsg, setNeosMsg] = useState<string | null>(null);
   const [neos, setNeos] = useState<NeoItem[]>([]);
 
+  const [sbdbSource, setSbdbSource] = useState<'idle' | 'live' | 'offline'>('idle');
+  const [sbdbQuery, setSbdbQuery] = useState('');
+  const [sbdbMsg, setSbdbMsg] = useState<string | null>(null);
+  const [sbdbBodies, setSbdbBodies] = useState<SbdbBodyRecord[]>([]);
+  const [sbdbSearchResult, setSbdbSearchResult] = useState<SbdbBodyRecord | null>(null);
+  const [sbdbSearching, setSbdbSearching] = useState(false);
+  const [sbdbVectors, setSbdbVectors] = useState<
+    Record<
+      string,
+      {
+        loading?: boolean;
+        source?: string;
+        xAU?: number;
+        yAU?: number;
+        zAU?: number;
+        speedKmS?: number;
+        error?: string;
+      }
+    >
+  >({});
+
   const [missionsSource, setMissionsSource] = useState<'idle' | 'live' | 'offline'>('idle');
   const [missions, setMissions] = useState<HorizonsMissionItem[]>([]);
 
@@ -126,6 +150,13 @@ export const LiveFeedsDrawer: React.FC<LiveFeedsDrawerProps> = ({
         setNeosSource(json.source === 'live' ? 'live' : 'offline');
         setNeosMsg(json.message ?? null);
         setNeos(Array.isArray(json.neos) ? json.neos : []);
+      } else if (target === 'sbdb') {
+        const res = await fetch(`/api/jpl/sbdb?preset=notable${forceRefresh ? '&refresh=1' : ''}`);
+        if (!res.ok) throw new Error('status');
+        const json = await res.json();
+        setSbdbSource(json.source === 'live' ? 'live' : 'offline');
+        setSbdbMsg(json.message ?? null);
+        setSbdbBodies(Array.isArray(json.bodies) ? json.bodies : []);
       } else if (target === 'missions') {
         const res = await fetch(`/api/jpl/horizons?mission=all${forceRefresh ? '&refresh=1' : ''}`);
         if (!res.ok) throw new Error('status');
@@ -156,6 +187,9 @@ export const LiveFeedsDrawer: React.FC<LiveFeedsDrawerProps> = ({
       if (target === 'neos') {
         setNeosSource('offline');
         setNeosMsg('Proxy unreachable; local astronomy-engine ephemeris remains active.');
+      } else if (target === 'sbdb') {
+        setSbdbSource('offline');
+        setSbdbMsg('JPL SBDB proxy unavailable.');
       } else if (target === 'missions') {
         setMissionsSource('offline');
       } else if (target === 'apod') {
@@ -170,9 +204,72 @@ export const LiveFeedsDrawer: React.FC<LiveFeedsDrawerProps> = ({
     }
   }, []);
 
+  const handleSearchSbdb = useCallback(async (rawQuery: string) => {
+    const trimmed = rawQuery.trim();
+    if (!trimmed) {
+      setSbdbSearchResult(null);
+      setSbdbMsg(null);
+      return;
+    }
+    setSbdbSearching(true);
+    setSbdbMsg(null);
+    try {
+      const res = await fetch(`/api/jpl/sbdb?sstr=${encodeURIComponent(trimmed)}`);
+      if (!res.ok) throw new Error('status');
+      const json = await res.json();
+      setSbdbSource(json.source === 'live' ? 'live' : 'offline');
+      setSbdbSearchResult(json.body ?? null);
+      setSbdbMsg(json.message ?? (json.body ? null : `No JPL SBDB match for "${trimmed}".`));
+    } catch {
+      setSbdbMsg('Failed to query JPL SBDB.');
+    } finally {
+      setSbdbSearching(false);
+    }
+  }, []);
+
+  const handleFetchSbdbVector = useCallback(async (horizonsKey: string, spkid: string) => {
+    setSbdbVectors((prev) => ({ ...prev, [spkid]: { loading: true } }));
+    try {
+      const now = new Date();
+      const start = now.toISOString().slice(0, 10);
+      const stop = new Date(now.getTime() + 2 * 86_400_000).toISOString().slice(0, 10);
+      const res = await fetch(
+        `/api/jpl/vectors?body=${encodeURIComponent(horizonsKey)}&center=helio&start=${start}&stop=${stop}&step=1d`
+      );
+      if (!res.ok) throw new Error('status');
+      const json = await res.json();
+      const s = Array.isArray(json.samples) ? json.samples[0] : null;
+      if (s) {
+        const speedKmS = (Math.hypot(s.vxAuDay, s.vyAuDay, s.vzAuDay) * 149_597_870.7) / 86_400;
+        setSbdbVectors((prev) => ({
+          ...prev,
+          [spkid]: {
+            loading: false,
+            source: json.source,
+            xAU: s.xAU,
+            yAU: s.yAU,
+            zAU: s.zAU,
+            speedKmS,
+          },
+        }));
+      } else {
+        setSbdbVectors((prev) => ({
+          ...prev,
+          [spkid]: { loading: false, source: json.source, error: 'Horizons offline' },
+        }));
+      }
+    } catch {
+      setSbdbVectors((prev) => ({
+        ...prev,
+        [spkid]: { loading: false, error: 'Vector lookup failed' },
+      }));
+    }
+  }, []);
+
   useEffect(() => {
     if (!open) return;
     if (tab === 'neos' && neosSource === 'idle') void loadTab('neos');
+    else if (tab === 'sbdb' && sbdbSource === 'idle') void loadTab('sbdb');
     else if (tab === 'missions' && missionsSource === 'idle') void loadTab('missions');
     else if (tab === 'apod' && apodSource === 'idle') void loadTab('apod');
     else if (tab === 'epic' && epicSource === 'idle') void loadTab('epic');
@@ -180,18 +277,20 @@ export const LiveFeedsDrawer: React.FC<LiveFeedsDrawerProps> = ({
       setSolarEclipse(searchNextSolarEclipse(simJdRef.current));
       setLunarEclipse(searchNextLunarEclipse(simJdRef.current));
     }
-  }, [open, tab, neosSource, missionsSource, apodSource, epicSource, solarEclipse, lunarEclipse, loadTab]);
+  }, [open, tab, neosSource, sbdbSource, missionsSource, apodSource, epicSource, solarEclipse, lunarEclipse, loadTab]);
 
   if (!open) return null;
 
   const activeTabSource =
     tab === 'neos'
       ? neosSource
-      : tab === 'missions'
-        ? missionsSource
-        : tab === 'apod'
-          ? apodSource
-          : epicSource;
+      : tab === 'sbdb'
+        ? sbdbSource
+        : tab === 'missions'
+          ? missionsSource
+          : tab === 'apod'
+            ? apodSource
+            : epicSource;
 
   const activeStatus =
     tab === 'eclipses'
@@ -249,6 +348,7 @@ export const LiveFeedsDrawer: React.FC<LiveFeedsDrawerProps> = ({
         {(
           [
             { id: 'neos', label: 'NEOs' },
+            { id: 'sbdb', label: 'Small Bodies' },
             { id: 'missions', label: 'Missions' },
             { id: 'telescope', label: 'Telescope' },
             { id: 'eclipses', label: 'Eclipses' },
@@ -328,6 +428,134 @@ export const LiveFeedsDrawer: React.FC<LiveFeedsDrawerProps> = ({
               </div>
             )}
           </>
+        )}
+
+        {/* TAB 1b: JPL Small-Body Database (Asteroids & Comets + Live Horizons Vectors) */}
+        {!loading && tab === 'sbdb' && (
+          <div className="space-y-3" data-testid="sbdb-tab-content">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleSearchSbdb(sbdbQuery);
+              }}
+              className="flex items-center gap-1.5"
+            >
+              <div className="relative flex-1">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  data-testid="sbdb-search-input"
+                  value={sbdbQuery}
+                  onChange={(e) => setSbdbQuery(e.target.value)}
+                  placeholder="Lookup asteroid or comet (e.g. Apophis, Bennu, 1P)"
+                  className="w-full pl-8 pr-2.5 py-1.5 rounded-lg bg-slate-900/80 border border-white/15 text-[11px] text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-400/60"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={sbdbSearching}
+                data-testid="sbdb-search-btn"
+                className="px-2.5 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-[11px] font-medium text-sky-200 cursor-pointer disabled:opacity-50"
+              >
+                {sbdbSearching ? '…' : 'Lookup'}
+              </button>
+              {sbdbSearchResult && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSbdbQuery('');
+                    setSbdbSearchResult(null);
+                    setSbdbMsg(null);
+                  }}
+                  className="px-2 py-1.5 rounded-lg border border-white/10 text-[11px] text-slate-300 hover:text-white cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+            </form>
+
+            {sbdbMsg && (
+              <p className="text-[11px] text-amber-300/90 leading-relaxed pb-1.5 border-b border-slate-800">
+                {sbdbMsg}
+              </p>
+            )}
+
+            <div className="divide-y divide-slate-800/80">
+              {(sbdbSearchResult ? [sbdbSearchResult] : sbdbBodies).map((b) => {
+                const vec = sbdbVectors[b.spkid];
+                return (
+                  <div key={b.spkid} className="py-2.5 first:pt-0 space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-medium text-white truncate">{b.fullName}</div>
+                        <div className="text-[10.5px] font-mono text-slate-400">
+                          {b.orbitClass}
+                          {b.physical.spectralType ? ` · Type ${b.physical.spectralType}` : ''}
+                          {b.pha ? ' · PHA' : b.neo ? ' · NEO' : ''}
+                        </div>
+                      </div>
+                      {b.physical.diameterKm !== null && (
+                        <span className="font-mono tabular-nums text-[11px] text-sky-300 shrink-0">
+                          Ø {b.physical.diameterKm >= 10
+                            ? `${b.physical.diameterKm.toFixed(1)} km`
+                            : `${Math.round(b.physical.diameterKm * 1000)} m`}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-x-2 gap-y-1 text-[10.5px] font-mono tabular-nums text-slate-300/90">
+                      <span>a {b.elements.aAu !== null ? `${b.elements.aAu.toFixed(3)} AU` : '—'}</span>
+                      <span>e {b.elements.e !== null ? b.elements.e.toFixed(3) : '—'}</span>
+                      <span>i {b.elements.iDeg !== null ? `${b.elements.iDeg.toFixed(2)}°` : '—'}</span>
+                      <span>H {b.physical.absMagH !== null ? b.physical.absMagH.toFixed(1) : '—'}</span>
+                      <span>Alb {b.physical.albedo !== null ? b.physical.albedo.toFixed(2) : '—'}</span>
+                      <span>MOID {b.moidAu !== null ? `${b.moidAu.toFixed(4)} AU` : '—'}</span>
+                    </div>
+
+                    {b.nextCloseApproach && (
+                      <div className="text-[10.5px] font-mono tabular-nums text-amber-200/90">
+                        Close approach: {b.nextCloseApproach.dateUtc} · {b.nextCloseApproach.distAu.toFixed(5)} AU
+                        {b.nextCloseApproach.vRelKmS !== null
+                          ? ` (${b.nextCloseApproach.vRelKmS.toFixed(1)} km/s)`
+                          : ''}
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <span className="text-[10px] font-mono text-slate-500">
+                        {b.source === 'sbdb-live' ? 'JPL SBDB Live' : 'JPL Reference Catalog'}
+                      </span>
+                      {b.horizonsKey && (
+                        <button
+                          type="button"
+                          onClick={() => void handleFetchSbdbVector(b.horizonsKey!, b.spkid)}
+                          disabled={Boolean(vec?.loading)}
+                          data-testid={`sbdb-vector-btn-${b.horizonsKey}`}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[10.5px] font-mono text-cyan-200 bg-cyan-500/12 hover:bg-cyan-500/22 border border-cyan-400/35 cursor-pointer disabled:opacity-50"
+                        >
+                          <Orbit className="w-3 h-3" aria-hidden="true" />
+                          <span>{vec?.loading ? 'Syncing…' : 'Horizons Vector'}</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {vec && !vec.loading && (
+                      <div className="rounded-lg bg-slate-900/75 border border-cyan-400/20 px-2.5 py-1.5 text-[10.5px] font-mono tabular-nums text-cyan-100">
+                        {vec.error ? (
+                          <span className="text-amber-300">{vec.error}</span>
+                        ) : (
+                          <span>
+                            Helio (AU): {vec.xAU?.toFixed(4)}, {vec.yAU?.toFixed(4)}, {vec.zAU?.toFixed(4)} ·{' '}
+                            {vec.speedKmS?.toFixed(2)} km/s
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         )}
 
         {/* TAB 2: Live JPL Horizons Missions */}

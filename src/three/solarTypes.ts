@@ -63,6 +63,7 @@ import type { EphemerisFrame } from '../astronomy/horizonsVectors';
 import type { SkySurveyId } from '../astronomy/healpix';
 import type { HipsSkyDomeHandle } from './hipsSkyDome';
 import type { TrekTileRuntimeHandle } from './trekTileRuntime';
+import type { SolarEngineTelemetry, SolarWasmBridgeHandle } from './solarWasmBridge';
 
 export type DeepSpaceStage = ExoticBodyId | 'ton618';
 export type ViewMode =
@@ -111,6 +112,7 @@ export interface SimulationSnapshot {
   cameraAzimuthDeg: number;
   cameraElevationDeg: number;
   cameraDistanceUnits: number;
+  engineTelemetry?: SolarEngineTelemetry;
 }
 
 export interface NeighborhoodWaypointRequest {
@@ -492,6 +494,7 @@ export interface SolarSceneHandles {
   setHdrMsaaSamplesZero: () => void;
   restoreHdrMsaaSamples: () => void;
   pr45Runtime: import('./pr45Runtime').Pr45RuntimeHandle;
+  wasmBridge: SolarWasmBridgeHandle | null;
   disposeScene: () => void;
 }
 

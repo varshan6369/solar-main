@@ -4,9 +4,8 @@ import {
   CelestialBodyId,
   EXOTIC_BODIES_BY_ID,
   EXOTIC_ORDER,
-  isMoonId,
-  MOONS_BY_ID,
   PLANET_ORDER,
+  PlanetId,
   SPACECRAFT_ORDER,
 } from '../astronomy/planetsData';
 import {
@@ -15,12 +14,17 @@ import {
   computeOrbitArcFraction,
   computePlanetState,
   computeSolarBarycenterOffset,
-  computeSolarIrradianceWm2,
   dateToJulianDate,
   eclipticAuToScenePosition,
   eclipticAuToTrueScalePosition,
   julianDateToDate,
+  METERS_PER_SOLAR_SCENE_UNIT,
 } from '../astronomy/ephemeris';
+import {
+  computeAdaptedSolarExposure,
+  computeSolarHdrFrameBudget,
+  resolveFocusDistanceAu,
+} from './hdrExposure';
 import { createEphemerisSyncState, syncSolarEphemerisFrame } from './simEphemerisSync';
 import { createSurfaceTilesController } from './simSurfaceTiles';
 import { projectAutoMarkersToDom } from './simAutoMarkers';
@@ -191,6 +195,7 @@ export function startSimulationLoop(ctx: SimulationLoopContext): () => void {
     solarGroup,
     solarSkyBridge,
     solarLight,
+    vizFillLight,
     focalShadowLight,
     eclipticGrid,
     gravityWell,
@@ -248,6 +253,7 @@ export function startSimulationLoop(ctx: SimulationLoopContext): () => void {
   let shipFramePitchDelta = 0;
   let shipFrameStrafe = 0;
   let shipFrameClimb = 0;
+  const atmosExposureByPlanet: Partial<Record<PlanetId, number>> = {};
   let shipFrameFwd = 0;
   let shipFrameKeyBoost = false;
 
@@ -731,25 +737,46 @@ export function startSimulationLoop(ctx: SimulationLoopContext): () => void {
           : isSpectral
             ? 1.08
             : 1.02;
-    let targetExposure = baseExposure;
-    if (curExposureMode === 'physical-irradiance' && curViewMode === 'solar') {
-      let refAU = 1.0;
-      if (curSelected === 'sun') {
-        refAU = 0.35;
-      } else if (curSelected && curSelected in planets) {
-        refAU = latestStates[curSelected]?.distanceAU ?? 1.0;
-      } else if (curSelected === 'comet') {
-        refAU = latestStates.comet?.distanceAU ?? 1.0;
-      } else if (curSelected && isMoonId(curSelected)) {
-        const parentId = MOONS_BY_ID[curSelected]?.parentId;
-        refAU = (parentId ? latestStates[parentId]?.distanceAU : undefined) ?? 1.0;
-      }
-      const irr = computeSolarIrradianceWm2(refAU);
-      const logScale = Math.log10(1361 / Math.max(0.5, irr));
-      targetExposure = THREE.MathUtils.clamp(baseExposure + logScale * 0.24, 0.7, 1.86);
-    }
+    const camSunDistUnitsHdr = scratch.delta.subVectors(camera.position, solarGroup.position).length();
+    const hdrFocusDistanceAu = resolveFocusDistanceAu({
+      selectedId: curSelected,
+      latestStates,
+      cameraDistSunUnits: camSunDistUnitsHdr,
+    });
+    const hdrBudget =
+      curViewMode === 'solar'
+        ? computeSolarHdrFrameBudget({
+            mode: curExposureMode,
+            focusDistanceAu: hdrFocusDistanceAu,
+            baseExposure,
+          })
+        : null;
+    const targetExposure = hdrBudget ? hdrBudget.rendererExposure : baseExposure;
     currentExposure = THREE.MathUtils.damp(currentExposure, targetExposure, 5.0, rawDt);
     renderer.toneMappingExposure = currentExposure;
+    if (hdrBudget) {
+      const solarFadeForFill = warpState.active
+        ? 1.0
+        : 1.0 -
+          THREE.MathUtils.smoothstep(
+            camSunDistUnitsHdr,
+            SOLAR_BRIDGE_FADE_START,
+            SOLAR_BRIDGE_FADE_END
+          );
+      vizFillLight.intensity = THREE.MathUtils.damp(
+        vizFillLight.intensity,
+        hdrBudget.fillIntensity * solarFadeForFill,
+        6.0,
+        rawDt
+      );
+      scene.environmentIntensity = THREE.MathUtils.damp(
+        scene.environmentIntensity,
+        hdrBudget.envIntensity,
+        6.0,
+        rawDt
+      );
+      solarLight.userData.disclosure = hdrBudget.disclosure;
+    }
 
     // Smoothly crossfade the sky dome from the interior tilted Milky Way band (inside the disk)
     // to a scientifically accurate extragalactic deep-field background (outside the galaxy),
@@ -2205,17 +2232,19 @@ export function startSimulationLoop(ctx: SimulationLoopContext): () => void {
           p.orbitGuides.visible = guidesVis && orbitsVis && solarDetailAlpha > 0.02;
         }
 
-        // Perceptually compressed inverse-square solar exposure (r^-0.22 anchored at 1 AU = 1.0):
-        // Mercury ~1.23×, Earth 1.00×, Jupiter ~0.70×, Saturn ~0.61×, Neptune ~0.47×.
-        // Raw 1/r² spans ~6,028× across Mercury→Neptune and blacks out the outer system without auto-exposure.
+        // Physical 1/r² inverse-square irradiance paired with SpaceEngine-style iris auto-exposure HDR
+        const bodyIrr = computeAdaptedSolarExposure({
+          planetDistanceAu: st.distanceAU || 1,
+          focusDistanceAu: hdrFocusDistanceAu,
+          mode: curExposureMode,
+        });
+        atmosExposureByPlanet[id] = bodyIrr.atmosphereMultiplier;
         const surfMat = p.surfaceMesh.material;
         if (surfMat instanceof THREE.MeshStandardMaterial) {
-          const solarExposure = THREE.MathUtils.clamp(
-            Math.pow(Math.max(0.25, st.distanceAU || 1), -0.22),
-            0.45,
-            1.35
-          );
-          surfMat.color.setScalar(solarExposure);
+          surfMat.color.setScalar(bodyIrr.surfaceMultiplier);
+        }
+        if (p.cloudMesh && p.cloudMesh.material instanceof THREE.MeshStandardMaterial) {
+          p.cloudMesh.material.color.setScalar(bodyIrr.surfaceMultiplier);
         }
 
         if (isSpectral) {
@@ -2424,6 +2453,9 @@ export function startSimulationLoop(ctx: SimulationLoopContext): () => void {
           if (m.id === 'io') {
             const ioMat = m.mesh.material as THREE.MeshStandardMaterial;
             ioMat.emissiveIntensity = 0.14 + 0.08 * Math.sin(ambientTime * 1.9 + m.orbitMeanAnomaly);
+          }
+          if (m.id !== 'moon' && m.mesh.material instanceof THREE.MeshStandardMaterial) {
+            m.mesh.material.color.setScalar(bodyIrr.surfaceMultiplier);
           }
           const mMat = m.selectionRing.material as THREE.LineBasicMaterial;
           mMat.opacity = THREE.MathUtils.damp(
@@ -4447,7 +4479,19 @@ export function startSimulationLoop(ctx: SimulationLoopContext): () => void {
       gpuTier: frameMachine.qualityTier,
       showOrbits: orbitsVis,
       showGuides: guidesVis,
+      exposureByPlanet: atmosExposureByPlanet,
     });
+
+    if (sceneHandles.wasmBridge) {
+      sceneHandles.wasmBridge.syncCamera({
+        camXSunUnits: camera.position.x - solarGroup.position.x,
+        camYSunUnits: camera.position.y - solarGroup.position.y,
+        camZSunUnits: camera.position.z - solarGroup.position.z,
+        metersPerUnit: METERS_PER_SOLAR_SCENE_UNIT,
+        simRateDaysPerSec: speedDays,
+        paused: !playing || Boolean(propsRef.current.paused),
+      });
+    }
 
     gpuTimer.beginFrame();
     renderFrame();
@@ -4535,6 +4579,7 @@ export function startSimulationLoop(ctx: SimulationLoopContext): () => void {
         solarGroupPos: solarGroup.position,
         scratchForward: scratch.forward,
         scratchDelta: scratch.delta,
+        engineTelemetry: sceneHandles.wasmBridge?.getTelemetry(),
         emitTick,
       });
     }

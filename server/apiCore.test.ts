@@ -465,4 +465,74 @@ describe('Unified API Core', () => {
       mock.timers.reset();
     }
   });
+
+  it('serves JPL SBDB small-body lookups, notable catalog fallback, and minor-body Horizons vectors', async () => {
+    const sbdbMock = (async (url: string | URL) => {
+      const s = String(url);
+      if (s.includes('sbdb.api')) {
+        return new Response(
+          JSON.stringify({
+            object: {
+              des: '99942',
+              fullname: '99942 Apophis (2004 MN4)',
+              shortname: '99942 Apophis',
+              spkid: '2099942',
+              kind: 'an',
+              neo: true,
+              pha: true,
+              orbit_class: { name: 'Aten', code: 'ATE' },
+            },
+            orbit: {
+              epoch: '2460600.5',
+              moid: '0.000253',
+              elements: [
+                { name: 'e', value: '0.1912' },
+                { name: 'a', value: '0.9224' },
+                { name: 'i', value: '3.341' },
+                { name: 'per', value: '323.6' },
+              ],
+            },
+            phys_par: [
+              { name: 'H', value: '19.09' },
+              { name: 'diameter', value: '0.37' },
+            ],
+            ca_data: [{ cd: '2029-Apr-13', body: 'Earth', dist: '0.000254', v_rel: '7.42' }],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response('$$SOE\n2460676.5, A.D. 2025-Jan-01, 0.9, 0.1, -0.05, -0.01, 0.015, 0.001,\n$$EOE', {
+        status: 200,
+      });
+    }) as unknown as typeof fetch;
+
+    const liveRes = await invokeHandler('/api/jpl/sbdb?sstr=Apophis', { fetchImpl: sbdbMock });
+    assert.equal(liveRes.status, 200);
+    const liveJson = liveRes.json() as { source: string; body: { des: string; pha: boolean; horizonsKey: string } };
+    assert.equal(liveJson.source, 'live');
+    assert.equal(liveJson.body.des, '99942');
+    assert.equal(liveJson.body.pha, true);
+    assert.equal(liveJson.body.horizonsKey, 'apophis');
+
+    const badRes = await invokeHandler('/api/jpl/sbdb?sstr=!!!', { fetchImpl: sbdbMock });
+    assert.equal(badRes.status, 400);
+
+    const vecRes = await invokeHandler('/api/jpl/vectors?body=apophis&start=2025-01-01&stop=2025-01-03&step=1d', {
+      fetchImpl: sbdbMock,
+    });
+    assert.equal(vecRes.status, 200);
+    const vecJson = vecRes.json() as { source: string; naifId: string; samples: unknown[] };
+    assert.equal(vecJson.source, 'horizons-live');
+    assert.equal(vecJson.naifId, '99942;');
+    assert.equal(vecJson.samples.length, 1);
+
+    clearApiCachesForTest();
+    const offlinePreset = await invokeHandler('/api/jpl/sbdb?preset=notable', {
+      fetchImpl: (async () => new Response('down', { status: 503 })) as unknown as typeof fetch,
+    });
+    assert.equal(offlinePreset.status, 200);
+    const presetJson = offlinePreset.json() as { source: string; bodies: unknown[] };
+    assert.equal(presetJson.source, 'offline');
+    assert.ok(presetJson.bodies.length >= 8);
+  });
 });

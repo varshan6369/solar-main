@@ -13,6 +13,7 @@ import {
 } from '../astronomy/ephemeris';
 import type { GalacticState } from '../astronomy/galactic';
 import type { SimulationSnapshot, ViewMode } from './solarTypes';
+import type { SolarEngineTelemetry } from './solarWasmBridge';
 import { getCanonicalCameraDistanceUnits } from './cameraZoomEasing';
 
 export function emitHudSnapshot(params: {
@@ -27,6 +28,7 @@ export function emitHudSnapshot(params: {
   solarGroupPos: THREE.Vector3;
   scratchForward: THREE.Vector3;
   scratchDelta: THREE.Vector3;
+  engineTelemetry?: SolarEngineTelemetry;
   emitTick: (snapshot: SimulationSnapshot) => void;
 }) {
   const {
@@ -41,6 +43,7 @@ export function emitHudSnapshot(params: {
     solarGroupPos,
     scratchForward,
     scratchDelta,
+    engineTelemetry,
     emitTick,
   } = params;
 
@@ -74,6 +77,7 @@ export function emitHudSnapshot(params: {
       solarGroupPos,
       scratchDelta
     ),
+    engineTelemetry: engineTelemetry ? { ...engineTelemetry } : undefined,
   });
 
   return latestBarycenter;

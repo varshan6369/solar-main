@@ -63,6 +63,8 @@ import { runStartupGpuProbe } from './frameBudget';
 import { createPr45Runtime, VIZ_FILL_DISCLOSURE, VIZ_FILL_INTENSITY } from './pr45Runtime';
 import { createHipsSkyDome } from './hipsSkyDome';
 import { createTrekTileRuntime } from './trekTileRuntime';
+import { AUTO_HDR_DISCLOSURE } from './hdrExposure';
+import { createSolarWasmBridge } from './solarWasmBridge';
 import {
   CanvasRuntimeProps,
   HELICAL_TRAIL_LEN,
@@ -344,8 +346,7 @@ export function createSolarScene(options: SceneSetupOptions): SolarSceneHandles 
 
   const solarLight = new THREE.PointLight(0xfff4dd, 3.65, 0, 0);
   solarLight.position.set(0, 0, 0);
-  solarLight.userData.disclosure =
-    'Compressed solar exposure (r^-0.22 anchored at 1 AU; not raw 1/r² inverse-square falloff)';
+  solarLight.userData.disclosure = AUTO_HDR_DISCLOSURE;
   solarGroup.add(solarLight);
   solarGroup.add(vizFillLight);
 
@@ -511,6 +512,8 @@ export function createSolarScene(options: SceneSetupOptions): SolarSceneHandles 
       }
     },
   });
+
+  const wasmBridge = createSolarWasmBridge();
 
   const solarSkyBridge = createSolarSkyBridge();
   solarGroup.add(solarSkyBridge.root);
@@ -801,6 +804,7 @@ export function createSolarScene(options: SceneSetupOptions): SolarSceneHandles 
     neighborhoodStage?.dispose();
     extragalacticStage?.dispose();
     pr45Runtime.dispose();
+    wasmBridge?.dispose();
     if (fallbackEnvRt) {
       fallbackEnvRt.dispose();
       fallbackEnvRt = null;
@@ -901,6 +905,7 @@ export function createSolarScene(options: SceneSetupOptions): SolarSceneHandles 
     setHdrMsaaSamplesZero,
     restoreHdrMsaaSamples,
     pr45Runtime,
+    wasmBridge,
     disposeScene,
   };
 }

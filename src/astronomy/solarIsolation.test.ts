@@ -33,9 +33,9 @@ const FROZEN_RENDER_SHA256: Readonly<Record<string, string>> = {
   'src/three/playerSpaceship.ts':
     '146aaad20d0bd066d0a3b3061c326722a4a850cfef09b6ce81eca420af1170d0',
   'src/three/simulationTick.ts':
-    'f33bdc4bd782de018112061fbb14d41bc90418fa4e62a3afa99de1d578ad596c',
+    '9de1db75855777090821d79c61e4d90bc227659c317981e8f3197285a089ff91',
   'src/three/sceneSetup.ts':
-    'be09750e44448ce39f20b2a3e01f479150843631df43e6e76c33e74a34c5e4f3',
+    '0365be1462d03273dec9ede03a15e40c0967600e827b39ba546863a6b3bd63a9',
 };
 
 const SHARED_ASTRONOMY_REQUIRED_EXPORTS: Readonly<Record<string, readonly string[]>> = {

@@ -49,6 +49,7 @@ export interface Pr45RuntimeHandle {
     showOrbits: boolean;
     showGuides?: boolean;
     showTraverse?: boolean;
+    exposureByPlanet?: Partial<Record<PlanetId, number>>;
   }): void;
   setGpuTier(tier: QualityTier | GpuQualityTier): void;
   setTraverseVisible(visible: boolean): void;
@@ -185,7 +186,13 @@ export function createPr45Runtime(params: {
 
   // ── 2. Feature-Flagged Dual-Mesh Rayleigh/Mie Atmosphere Shells ──────────
   // Keep FrontSide inner haze/aurora mesh visible & pair with upgraded BackSide raymarched halo.
-  const atmosShells: Array<{ planetId: PlanetId; mesh: THREE.Mesh; planetRoot: THREE.Object3D; radius: number }> = [];
+  const atmosShells: Array<{
+    planetId: PlanetId;
+    mesh: THREE.Mesh;
+    planetRoot: THREE.Object3D;
+    radius: number;
+    baseIntensity: number;
+  }> = [];
   if (flags.enableDualAtmosphere) {
     const t0 = performance.now();
     for (const [pid, preset] of Object.entries(ATMOSPHERE_PLANET_MAP) as Array<
@@ -199,7 +206,14 @@ export function createPr45Runtime(params: {
         if (pAsm.atmosphereMesh) pAsm.atmosphereMesh.visible = true;
         if (pAsm.atmosphereOuterMesh) pAsm.atmosphereOuterMesh.visible = false;
         pAsm.root.add(shell);
-        atmosShells.push({ planetId: pid, mesh: shell, planetRoot: pAsm.root, radius: pRadius });
+        const mat = shell.material as THREE.ShaderMaterial;
+        atmosShells.push({
+          planetId: pid,
+          mesh: shell,
+          planetRoot: pAsm.root,
+          radius: pRadius,
+          baseIntensity: Number(mat.uniforms?.uIntensity?.value ?? 1.2),
+        });
       }
     }
     recordCpuEma('atmosphere', performance.now() - t0);
@@ -401,7 +415,16 @@ export function createPr45Runtime(params: {
   return {
     flags,
     getEnvTex: () => iblEnvTex,
-    update({ simJd, elapsedVisual, cameraPos, gpuTier, showOrbits, showGuides, showTraverse }) {
+    update({
+      simJd,
+      elapsedVisual,
+      cameraPos,
+      gpuTier,
+      showOrbits,
+      showGuides,
+      showTraverse,
+      exposureByPlanet,
+    }) {
       if (disposed) return;
 
       // Update atmosphere sun directions + screen-scale culling & 4K adaptive step scaling
@@ -429,6 +452,10 @@ export function createPr45Runtime(params: {
           if (mat.uniforms?.uSunDir) {
             mat.uniforms.uSunDir.value.subVectors(scratchSun, scratchPos).normalize();
             mat.uniforms.uPlanetCenter.value.copy(scratchPos);
+          }
+          if (mat.uniforms?.uIntensity) {
+            const mult = exposureByPlanet?.[item.planetId] ?? 1.0;
+            mat.uniforms.uIntensity.value = item.baseIntensity * mult;
           }
           const desiredStepTier: QualityTier | GpuQualityTier =
             isHighResBuffer && distToCam > item.radius * 18 ? 'medium' : gpuTier;

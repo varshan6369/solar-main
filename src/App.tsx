@@ -2232,6 +2232,7 @@ export default function App() {
                   markerMode={markerMode}
                   skySurvey={skySurvey}
                   marsLayer={marsLayer}
+                  engineTelemetry={snapshot.engineTelemetry}
                   onToggleExposureMode={handleToggleExposureMode}
                   onToggleScaleMode={() =>
                     setScaleMode((m) => (m === 'true-1to1' ? 'comparison' : 'true-1to1'))

@@ -4,6 +4,7 @@ import type { EphemerisFrame, EphemerisProvenance } from '../astronomy/horizonsV
 import type { SkySurveyId } from '../astronomy/healpix';
 import type { MarkerMode, MarsLayerMode, ScaleMode } from './AutoMarkersOverlay';
 import type { ExposureMode, ViewMode } from '../three/SolarSystemCanvas';
+import type { SolarEngineTelemetry } from '../three/solarWasmBridge';
 import { ESCAPE_PRIORITY, registerEscapeHandler } from '../hooks/escapeStack';
 
 interface ObservatoryProvenanceStripProps {
@@ -15,6 +16,7 @@ interface ObservatoryProvenanceStripProps {
   markerMode: MarkerMode;
   skySurvey: SkySurveyId;
   marsLayer: MarsLayerMode;
+  engineTelemetry?: SolarEngineTelemetry;
   onToggleExposureMode: () => void;
   onToggleScaleMode: () => void;
   onCycleMarkerMode: () => void;
@@ -53,6 +55,7 @@ export const ObservatoryProvenanceStrip: React.FC<ObservatoryProvenanceStripProp
   markerMode,
   skySurvey,
   marsLayer,
+  engineTelemetry,
   onToggleExposureMode,
   onToggleScaleMode,
   onCycleMarkerMode,
@@ -202,8 +205,8 @@ export const ObservatoryProvenanceStrip: React.FC<ObservatoryProvenanceStripProp
                 onClick={onToggleExposureMode}
                 title={
                   exposureMode === 'auto-hdr'
-                    ? 'Compressed solar exposure (r^-0.22 anchored at 1 AU) keeps outer planets legible instead of raw 1/r² dimming (~6,028× dimmer at Neptune). Click to toggle physical mode.'
-                    : 'Physical inverse-square solar falloff (1/r²). Click to restore compressed Auto HDR exposure.'
+                    ? 'Auto-exposure HDR adapts the camera iris to the focused AU over 1/r² solar flux with subtle dark-side fill. Click for raw 1/r² physical mode.'
+                    : 'Raw inverse-square solar falloff (1/r²) with minimal space fill. Click to restore Auto HDR exposure.'
                 }
                 className={`flex items-center justify-between px-2.5 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
                   exposureMode === 'auto-hdr'
@@ -213,7 +216,7 @@ export const ObservatoryProvenanceStrip: React.FC<ObservatoryProvenanceStripProp
               >
                 <span className="text-slate-400 text-[10px]">Exp</span>
                 <span className="font-mono font-medium">
-                  {exposureMode === 'auto-hdr' ? 'r⁻⁰·²²' : '1/r²'}
+                  {exposureMode === 'auto-hdr' ? 'Auto HDR' : '1/r²'}
                 </span>
               </button>
             )}
@@ -266,6 +269,23 @@ export const ObservatoryProvenanceStrip: React.FC<ObservatoryProvenanceStripProp
             <span>{ephemerisFrame === 'ssb' ? '500@0' : '500@10'}</span>
           </div>
 
+          {engineTelemetry && (
+            <div
+              data-testid="display-wasm-telemetry"
+              className="mt-1.5 flex items-center justify-between text-[10px] font-mono text-slate-400 tabular-nums"
+            >
+              <span className={engineTelemetry.wasmLoaded ? 'text-cyan-200/90' : 'text-slate-400'}>
+                {engineTelemetry.wasmLoaded
+                  ? `Wasm f64 · ${engineTelemetry.physicsHz.toFixed(0)} Hz`
+                  : 'Physics Worker'}
+              </span>
+              <span>
+                {engineTelemetry.transportMode === 'shared-array-buffer' ? 'SAB' : 'Ping-Pong'} ·{' '}
+                {engineTelemetry.referenceFrame}
+              </span>
+            </div>
+          )}
+
           {showGuide && (
             <dl className="mt-2.5 pt-2.5 border-t border-white/[0.08] space-y-1.5 text-[11px] leading-snug text-slate-300 max-h-[180px] overflow-y-auto pr-1">
               <div>
@@ -287,9 +307,9 @@ export const ObservatoryProvenanceStrip: React.FC<ObservatoryProvenanceStripProp
                 </dd>
               </div>
               <div>
-                <dt className="font-medium text-amber-200">Solar Exposure</dt>
+                <dt className="font-medium text-amber-200">Auto HDR vs 1/r² Physical</dt>
                 <dd className="text-slate-300/85">
-                  Compressed r⁻⁰·²² keeps outer planets visible instead of dropping 6,028× dimmer at Neptune.
+                  Auto HDR adapts iris sensitivity to your focused planet over inverse-square flux with subtle dark-side fill. 1/r² shows raw solar falloff.
                 </dd>
               </div>
             </dl>
