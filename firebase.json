@@ -1,0 +1,8 @@
+{
+  "firestore": [
+    {
+      "database": "ai-studio-helios3dsolarsys-ea7fe6f3-3cd3-49ac-bfa1-6688ef4a3b90",
+      "rules": "firestore.rules"
+    }
+  ]
+}

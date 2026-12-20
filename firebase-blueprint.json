@@ -1,0 +1,578 @@
+{
+  "entities": {
+    "SavedBookmark": {
+      "title": "SavedBookmark",
+      "description": "A user-saved 3D universe viewpoint capturing scale tier, target object, simulation epoch, and camera pose.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the bookmark owner.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "description": "Short display title for the bookmark.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional observer notes.",
+          "maxLength": 300
+        },
+        "tier": {
+          "type": "string",
+          "description": "Active universe tier identifier.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "targetId": {
+          "type": "string",
+          "description": "Optional selected body or star identifier.",
+          "maxLength": 64
+        },
+        "epochJd": {
+          "type": "number",
+          "description": "Julian Date simulation epoch."
+        },
+        "surfaceBodyName": {
+          "type": "string",
+          "description": "Optional planet or exoplanet surface name.",
+          "maxLength": 80
+        },
+        "surfaceMode": {
+          "type": "string",
+          "enum": ["orbit", "surface", "none"]
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Epoch milliseconds when created."
+        }
+      },
+      "required": ["ownerUid", "title", "tier", "epochJd", "createdAt"]
+    },
+    "CustomTour": {
+      "title": "CustomTour",
+      "description": "A multi-stop sequenced observatory flythrough tour built from saved viewpoints.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the tour creator.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "description": "Tour title.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "description": "Short summary of the tour.",
+          "maxLength": 300
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Whether the tour is published for read-only link sharing."
+        },
+        "stopsJson": {
+          "type": "string",
+          "description": "Bounded JSON-serialized list of up to 20 tour stops.",
+          "maxLength": 12000
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Epoch milliseconds when last updated."
+        }
+      },
+      "required": ["ownerUid", "title", "isPublic", "stopsJson", "updatedAt"]
+    },
+    "MultiplayerRoom": {
+      "title": "MultiplayerRoom",
+      "description": "Serverless-compatible shared exploration room metadata, capacity counter, presenter lock state, and sky laser pointer.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "description": "4 to 10 character uppercase alphanumeric room code.",
+          "minLength": 4,
+          "maxLength": 10,
+          "pattern": "^[A-Z0-9]{4,10}$"
+        },
+        "hostUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the current room host (owner).",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "roomName": {
+          "type": "string",
+          "description": "Human-readable room name rendered strictly as plain text.",
+          "minLength": 1,
+          "maxLength": 48,
+          "pattern": "^[\\p{L}\\p{M}\\p{N} .,'!?:()\\-–—_/+]+$"
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Whether the room is listed in the public directory index."
+        },
+        "maxPlayers": {
+          "type": "integer",
+          "description": "Maximum allowed concurrent explorers (2 to 16).",
+          "minimum": 2,
+          "maximum": 16
+        },
+        "memberCount": {
+          "type": "integer",
+          "description": "Authoritative active explorer count maintained atomically by transactions.",
+          "minimum": 0,
+          "maximum": 16
+        },
+        "leaderPeerId": {
+          "type": "string",
+          "description": "Peer identifier of the current tour presenter (or 'none').",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "presenterLocked": {
+          "type": "boolean",
+          "description": "Whether peers follow the tour leader planetarium clock and view."
+        },
+        "simJd": {
+          "type": "number",
+          "description": "Synchronized Julian Date simulation epoch."
+        },
+        "speedDaysPerSec": {
+          "type": "number",
+          "description": "Synchronized simulation playback speed."
+        },
+        "isPlaying": {
+          "type": "boolean",
+          "description": "Whether simulation time is advancing."
+        },
+        "viewMode": {
+          "type": "string",
+          "description": "Synchronized universe view mode.",
+          "maxLength": 32
+        },
+        "selectedId": {
+          "type": "string",
+          "description": "Synchronized target object identifier.",
+          "maxLength": 64
+        },
+        "laserActive": {
+          "type": "boolean",
+          "description": "Whether the shared 3D sky laser pointer is active."
+        },
+        "laserLabel": {
+          "type": "string",
+          "description": "Short label for the laser pointer target.",
+          "maxLength": 64
+        },
+        "laserColor": {
+          "type": "string",
+          "description": "Hex color of the laser beam.",
+          "maxLength": 16
+        },
+        "laserTargetX": { "type": "number" },
+        "laserTargetY": { "type": "number" },
+        "laserTargetZ": { "type": "number" },
+        "laserOriginX": { "type": "number" },
+        "laserOriginY": { "type": "number" },
+        "laserOriginZ": { "type": "number" },
+        "updatedAt": {
+          "type": "number",
+          "description": "Epoch milliseconds of last room state update."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore Timestamp for TTL expiration (~24h ahead, refreshed every 10 min)."
+        },
+        "passcodeProtected": {
+          "type": "boolean",
+          "description": "Whether joining the room requires a casual passcode lock verification."
+        },
+        "passcodeSalt": {
+          "type": "string",
+          "description": "Random per-room hex salt used to hash the casual room passcode client-side.",
+          "minLength": 8,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "roomCode",
+        "hostUid",
+        "roomName",
+        "isPublic",
+        "maxPlayers",
+        "memberCount",
+        "leaderPeerId",
+        "presenterLocked",
+        "laserActive",
+        "updatedAt",
+        "expiresAt"
+      ]
+    },
+    "MultiplayerRoomLock": {
+      "title": "MultiplayerRoomLock",
+      "description": "Write-only salted SHA-256 hash lock document verified inside Firestore Security Rules on peer join.",
+      "type": "object",
+      "properties": {
+        "passcodeHash": {
+          "type": "string",
+          "description": "64-character lowercase SHA-256 hex digest of passcodeSalt:passcode.",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Epoch milliseconds when the lock was created or rotated."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore Timestamp for TTL expiration (~24h ahead, refreshed every 10 min)."
+        }
+      },
+      "required": ["passcodeHash", "updatedAt", "expiresAt"]
+    },
+    "MultiplayerPeer": {
+      "title": "MultiplayerPeer",
+      "description": "Active explorer presence and 3D spacecraft telemetry inside a shared room.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the explorer.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "callsign": {
+          "type": "string",
+          "description": "Display callsign inside the room.",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[\\p{L}\\p{M}\\p{N} .,'!?:()\\-–—_/+]+$"
+        },
+        "color": {
+          "type": "string",
+          "description": "Assigned ship accent hex color.",
+          "minLength": 4,
+          "maxLength": 16
+        },
+        "tier": {
+          "type": "string",
+          "description": "Current cosmic scale tier.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "targetLabel": {
+          "type": "string",
+          "description": "Readable label of current target.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "exoplanetName": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "exoplanetMode": {
+          "type": "string",
+          "enum": ["orbit", "surface"]
+        },
+        "camX": { "type": "number" },
+        "camY": { "type": "number" },
+        "camZ": { "type": "number" },
+        "targetX": { "type": "number" },
+        "targetY": { "type": "number" },
+        "targetZ": { "type": "number" },
+        "shipActive": { "type": "boolean" },
+        "shipHull": {
+          "type": "string",
+          "enum": [
+            "interceptor",
+            "cruiser",
+            "saturnv",
+            "starship",
+            "falcon",
+            "sentinel",
+            "hubble",
+            "jwst",
+            "iss",
+            "parker",
+            "voyager",
+            "cassini",
+            "juno",
+            "valkyrie",
+            "solaris",
+            "hyperion",
+            "phantom",
+            "europa_clipper"
+          ]
+        },
+        "shipBoosting": { "type": "boolean" },
+        "joinHash": {
+          "type": "string",
+          "description": "Salted SHA-256 digest presented at join time for passcode-protected rooms.",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "joinedAt": { "type": "number" },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore Timestamp updated by pose writes and 30s heartbeats."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore Timestamp for TTL expiration (~24h ahead)."
+        }
+      },
+      "required": [
+        "uid",
+        "callsign",
+        "color",
+        "tier",
+        "targetLabel",
+        "shipActive",
+        "shipHull",
+        "shipBoosting",
+        "joinedAt",
+        "lastSeenAt",
+        "expiresAt"
+      ]
+    },
+    "MultiplayerWaypoint": {
+      "title": "MultiplayerWaypoint",
+      "description": "Pinned observatory coordinate shared by room participants.",
+      "type": "object",
+      "properties": {
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[\\p{L}\\p{M}\\p{N} .,'!?:()\\-–—_/+]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "tier": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "targetId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "exoplanetName": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "exoplanetMode": {
+          "type": "string",
+          "enum": ["orbit", "surface"]
+        },
+        "createdAt": { "type": "number" },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore Timestamp for TTL expiration (~24h after creation)."
+        }
+      },
+      "required": ["authorUid", "authorName", "title", "tier", "createdAt", "expiresAt"]
+    },
+    "MultiplayerMessage": {
+      "title": "MultiplayerMessage",
+      "description": "Bounded chat message posted inside a shared exploration room.",
+      "type": "object",
+      "properties": {
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[\\p{L}\\p{M}\\p{N} .,'!?:()\\-–—_/+]+$"
+        },
+        "color": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 16
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280
+        },
+        "createdAt": { "type": "number" },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore Timestamp for TTL expiration (~24h after creation)."
+        }
+      },
+      "required": ["authorUid", "authorName", "color", "text", "createdAt", "expiresAt"]
+    },
+    "PublicRoomListing": {
+      "title": "PublicRoomListing",
+      "description": "Host-written minimal public room directory entry containing no passcode salts, UID lists, or PII.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 10,
+          "pattern": "^[A-Z0-9]{4,10}$"
+        },
+        "roomName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48,
+          "pattern": "^[\\p{L}\\p{M}\\p{N} .,'!?:()\\-–—_/+]+$"
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "hostCallsign": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[\\p{L}\\p{M}\\p{N} .,'!?:()\\-–—_/+]+$"
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Always true in the publicRooms directory index."
+        },
+        "passcodeProtected": {
+          "type": "boolean"
+        },
+        "memberCount": {
+          "type": "integer",
+          "description": "Approximate explorer count refreshed by host heartbeat (~60s).",
+          "minimum": 0,
+          "maximum": 16
+        },
+        "maxPlayers": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 16
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore Timestamp used by the client freshness query."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore Timestamp for TTL expiration (~24h ahead)."
+        }
+      },
+      "required": [
+        "roomCode",
+        "roomName",
+        "hostUid",
+        "hostCallsign",
+        "isPublic",
+        "passcodeProtected",
+        "memberCount",
+        "maxPlayers",
+        "updatedAt",
+        "expiresAt"
+      ]
+    },
+    "UserActiveRoom": {
+      "title": "UserActiveRoom",
+      "description": "Owner-scoped pointer enforcing at most one active hosted room per UID.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 10,
+          "pattern": "^[A-Z0-9]{4,10}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["roomCode", "createdAt", "updatedAt", "expiresAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/SavedBookmark" },
+      "description": "Private owner-scoped bookmarks for each signed-in explorer."
+    },
+    "/users/{userId}/tours/{tourId}": {
+      "schema": { "$ref": "#/entities/CustomTour" },
+      "description": "Private owner-scoped custom tours for each signed-in explorer."
+    },
+    "/publicTours/{shareId}": {
+      "schema": { "$ref": "#/entities/CustomTour" },
+      "description": "Opt-in read-only shareable custom tours published by their owners."
+    },
+    "/rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/MultiplayerRoom" },
+      "description": "Serverless collaborative exploration rooms keyed by uppercase alphanumeric room code."
+    },
+    "/rooms/{roomCode}/lock/{lockId}": {
+      "schema": { "$ref": "#/entities/MultiplayerRoomLock" },
+      "description": "Write-only salted passcode hash config read only by Firestore Security Rules."
+    },
+    "/rooms/{roomCode}/peers/{peerUid}": {
+      "schema": { "$ref": "#/entities/MultiplayerPeer" },
+      "description": "Signed-in explorer presence and ship telemetry within a room."
+    },
+    "/rooms/{roomCode}/waypoints/{wpId}": {
+      "schema": { "$ref": "#/entities/MultiplayerWaypoint" },
+      "description": "Shared room waypoints pinned across tiers."
+    },
+    "/rooms/{roomCode}/messages/{msgId}": {
+      "schema": { "$ref": "#/entities/MultiplayerMessage" },
+      "description": "Room text messages posted by signed-in explorers."
+    },
+    "/publicRooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/PublicRoomListing" },
+      "description": "Host-written public rooms directory index (no salts or PII)."
+    },
+    "/userRooms/{userId}": {
+      "schema": { "$ref": "#/entities/UserActiveRoom" },
+      "description": "Owner-scoped active room pointer enforcing one active room per UID."
+    }
+  }
+}

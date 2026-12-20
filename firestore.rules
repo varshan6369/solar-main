@@ -1,0 +1,706 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function validString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.matches('^[A-Z0-9]{4,10}$');
+    }
+
+    // Unicode-safe printable name pattern (letters, combining marks, digits, basic punctuation).
+    // Control, zero-width, and bidi chars are not letters and stay blocked.
+    function isValidDisplayName(val, minLen, maxLen) {
+      return validString(val, minLen, maxLen)
+        && val.matches('^[\\p{L}\\p{M}\\p{N} .,\'!?:()\\-–—_/+]+$');
+    }
+
+    function isNotExpired(data) {
+      return !('expiresAt' in data) || (data.expiresAt is timestamp && data.expiresAt > request.time);
+    }
+
+    function isStaleLastSeen(data) {
+      return ('lastSeenAt' in data) && (
+        (data.lastSeenAt is timestamp && data.lastSeenAt < request.time - duration.value(2, 'm'))
+        || (data.lastSeenAt is number && data.lastSeenAt < request.time.toMillis() - 120000)
+      );
+    }
+
+    function isRoomMember(roomCode) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/rooms/$(roomCode)/peers/$(request.auth.uid));
+    }
+
+    function getRoomHost(roomCode) {
+      return get(/databases/$(database)/documents/rooms/$(roomCode)).data.get('hostUid', '');
+    }
+
+    function canCreateRoomForUser(uid) {
+      return !exists(/databases/$(database)/documents/userRooms/$(uid))
+        || !isNotExpired(get(/databases/$(database)/documents/userRooms/$(uid)).data)
+        || !exists(/databases/$(database)/documents/rooms/$(get(/databases/$(database)/documents/userRooms/$(uid)).data.get('roomCode', '')))
+        || !isNotExpired(get(/databases/$(database)/documents/rooms/$(get(/databases/$(database)/documents/userRooms/$(uid)).data.get('roomCode', ''))).data);
+    }
+
+    function isValidBookmark(data, userId) {
+      return data.keys().hasOnly([
+          'ownerUid',
+          'title',
+          'note',
+          'tier',
+          'targetId',
+          'epochJd',
+          'surfaceBodyName',
+          'surfaceMode',
+          'createdAt'
+        ])
+        && data.keys().hasAll(['ownerUid', 'title', 'tier', 'epochJd', 'createdAt'])
+        && data.ownerUid == userId
+        && validString(data.title, 1, 80)
+        && (!('note' in data) || (data.note is string && data.note.size() <= 300))
+        && validString(data.tier, 1, 32)
+        && (!('targetId' in data) || data.targetId == null || (data.targetId is string && data.targetId.size() <= 64))
+        && data.epochJd is number
+        && data.epochJd > 0
+        && data.epochJd < 5000000
+        && (!('surfaceBodyName' in data) || data.surfaceBodyName == null || (data.surfaceBodyName is string && data.surfaceBodyName.size() <= 80))
+        && (!('surfaceMode' in data) || data.surfaceMode in ['orbit', 'surface', 'none'])
+        && data.createdAt is number;
+    }
+
+    function isValidTour(data, userId) {
+      return data.keys().hasOnly([
+          'ownerUid',
+          'title',
+          'description',
+          'isPublic',
+          'stopsJson',
+          'updatedAt'
+        ])
+        && data.keys().hasAll(['ownerUid', 'title', 'isPublic', 'stopsJson', 'updatedAt'])
+        && data.ownerUid == userId
+        && validString(data.title, 1, 80)
+        && (!('description' in data) || (data.description is string && data.description.size() <= 300))
+        && data.isPublic is bool
+        && validString(data.stopsJson, 2, 12000)
+        && data.updatedAt is number;
+    }
+
+    function isValidRoom(data, roomCode) {
+      return data.keys().hasOnly([
+          'roomCode',
+          'hostUid',
+          'roomName',
+          'isPublic',
+          'maxPlayers',
+          'memberCount',
+          'leaderPeerId',
+          'presenterLocked',
+          'simJd',
+          'speedDaysPerSec',
+          'isPlaying',
+          'viewMode',
+          'selectedId',
+          'laserActive',
+          'laserLabel',
+          'laserColor',
+          'laserTargetX',
+          'laserTargetY',
+          'laserTargetZ',
+          'laserOriginX',
+          'laserOriginY',
+          'laserOriginZ',
+          'passcodeProtected',
+          'passcodeSalt',
+          'updatedAt',
+          'expiresAt'
+        ])
+        && data.keys().hasAll([
+          'roomCode',
+          'hostUid',
+          'leaderPeerId',
+          'presenterLocked',
+          'laserActive',
+          'updatedAt'
+        ])
+        && data.roomCode == roomCode
+        && isValidRoomCode(data.roomCode)
+        && validString(data.hostUid, 1, 128)
+        && (!('roomName' in data) || isValidDisplayName(data.roomName, 1, 48))
+        && (!('isPublic' in data) || data.isPublic is bool)
+        && (!('maxPlayers' in data) || (data.maxPlayers is int && data.maxPlayers >= 2 && data.maxPlayers <= 16))
+        && (!('memberCount' in data) || (data.memberCount is int && data.memberCount >= 0 && data.memberCount <= data.get('maxPlayers', 16)))
+        && validString(data.leaderPeerId, 1, 128)
+        && data.presenterLocked is bool
+        && (!('simJd' in data) || (data.simJd is number && data.simJd > 0 && data.simJd < 5000000))
+        && (!('speedDaysPerSec' in data) || (data.speedDaysPerSec is number && data.speedDaysPerSec >= -10000 && data.speedDaysPerSec <= 10000))
+        && (!('isPlaying' in data) || data.isPlaying is bool)
+        && (!('viewMode' in data) || validString(data.viewMode, 1, 32))
+        && (!('selectedId' in data) || validString(data.selectedId, 1, 64))
+        && data.laserActive is bool
+        && (!('laserLabel' in data) || (data.laserLabel is string && data.laserLabel.size() <= 64))
+        && (!('laserColor' in data) || validString(data.laserColor, 4, 16))
+        && (!('laserTargetX' in data) || data.laserTargetX is number)
+        && (!('laserTargetY' in data) || data.laserTargetY is number)
+        && (!('laserTargetZ' in data) || data.laserTargetZ is number)
+        && (!('laserOriginX' in data) || data.laserOriginX is number)
+        && (!('laserOriginY' in data) || data.laserOriginY is number)
+        && (!('laserOriginZ' in data) || data.laserOriginZ is number)
+        && data.updatedAt is number
+        && data.updatedAt > 0
+        && (!('expiresAt' in data) || data.expiresAt is timestamp)
+        && (!('passcodeProtected' in data) || data.passcodeProtected is bool)
+        && (!('passcodeSalt' in data) || validString(data.passcodeSalt, 8, 64))
+        && (!('passcodeProtected' in data) || !data.passcodeProtected || ('passcodeSalt' in data && validString(data.passcodeSalt, 8, 64)));
+    }
+
+    function isValidLock(data) {
+      return data.keys().hasOnly(['passcodeHash', 'updatedAt', 'expiresAt'])
+        && data.keys().hasAll(['passcodeHash', 'updatedAt', 'expiresAt'])
+        && validString(data.passcodeHash, 64, 64)
+        && data.passcodeHash.matches('^[a-f0-9]{64}$')
+        && data.updatedAt is number
+        && data.updatedAt > 0
+        && data.expiresAt is timestamp;
+    }
+
+    function isValidPeer(data, peerUid) {
+      return data.keys().hasOnly([
+          'uid',
+          'callsign',
+          'color',
+          'tier',
+          'targetLabel',
+          'exoplanetName',
+          'exoplanetMode',
+          'camX',
+          'camY',
+          'camZ',
+          'targetX',
+          'targetY',
+          'targetZ',
+          'shipActive',
+          'shipHull',
+          'shipBoosting',
+          'joinHash',
+          'joinedAt',
+          'lastSeenAt',
+          'expiresAt'
+        ])
+        && data.keys().hasAll([
+          'uid',
+          'callsign',
+          'color',
+          'tier',
+          'targetLabel',
+          'shipActive',
+          'shipHull',
+          'shipBoosting',
+          'joinedAt',
+          'lastSeenAt'
+        ])
+        && data.uid == peerUid
+        && validString(data.uid, 1, 128)
+        && isValidDisplayName(data.callsign, 1, 24)
+        && validString(data.color, 4, 16)
+        && validString(data.tier, 1, 32)
+        && validString(data.targetLabel, 1, 64)
+        && (!('exoplanetName' in data) || validString(data.exoplanetName, 1, 64))
+        && (!('exoplanetMode' in data) || data.exoplanetMode in ['orbit', 'surface'])
+        && (!('camX' in data) || data.camX is number)
+        && (!('camY' in data) || data.camY is number)
+        && (!('camZ' in data) || data.camZ is number)
+        && (!('targetX' in data) || data.targetX is number)
+        && (!('targetY' in data) || data.targetY is number)
+        && (!('targetZ' in data) || data.targetZ is number)
+        && data.shipActive is bool
+        && data.shipHull in [
+          'interceptor',
+          'cruiser',
+          'saturnv',
+          'starship',
+          'falcon',
+          'sentinel',
+          'hubble',
+          'jwst',
+          'iss',
+          'parker',
+          'voyager',
+          'cassini',
+          'juno',
+          'valkyrie',
+          'solaris',
+          'hyperion',
+          'phantom',
+          'europa_clipper'
+        ]
+        && data.shipBoosting is bool
+        && (!('joinHash' in data) || (validString(data.joinHash, 64, 64) && data.joinHash.matches('^[a-f0-9]{64}$')))
+        && data.joinedAt is number
+        && data.joinedAt > 0
+        && (data.lastSeenAt is timestamp || (data.lastSeenAt is number && data.lastSeenAt >= data.joinedAt))
+        && (!('expiresAt' in data) || data.expiresAt is timestamp);
+    }
+
+    function isValidWaypoint(data) {
+      return data.keys().hasOnly([
+          'authorUid',
+          'authorName',
+          'title',
+          'note',
+          'tier',
+          'targetId',
+          'exoplanetName',
+          'exoplanetMode',
+          'createdAt',
+          'expiresAt'
+        ])
+        && data.keys().hasAll(['authorUid', 'authorName', 'title', 'tier', 'createdAt', 'expiresAt'])
+        && data.authorUid == request.auth.uid
+        && validString(data.authorUid, 1, 128)
+        && isValidDisplayName(data.authorName, 1, 24)
+        && validString(data.title, 1, 64)
+        && (!('note' in data) || (data.note is string && data.note.size() <= 140))
+        && validString(data.tier, 1, 32)
+        && (!('targetId' in data) || validString(data.targetId, 1, 64))
+        && (!('exoplanetName' in data) || validString(data.exoplanetName, 1, 64))
+        && (!('exoplanetMode' in data) || data.exoplanetMode in ['orbit', 'surface'])
+        && data.createdAt is number
+        && data.createdAt > 0
+        && data.expiresAt is timestamp;
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasOnly([
+          'authorUid',
+          'authorName',
+          'color',
+          'text',
+          'createdAt',
+          'expiresAt'
+        ])
+        && data.keys().hasAll(['authorUid', 'authorName', 'color', 'text', 'createdAt', 'expiresAt'])
+        && data.authorUid == request.auth.uid
+        && validString(data.authorUid, 1, 128)
+        && isValidDisplayName(data.authorName, 1, 24)
+        && validString(data.color, 4, 16)
+        && validString(data.text, 1, 280)
+        && data.createdAt is number
+        && data.createdAt > 0
+        && data.expiresAt is timestamp;
+    }
+
+    function isValidPublicRoom(data, roomCode) {
+      return data.keys().hasOnly([
+          'roomCode',
+          'roomName',
+          'hostUid',
+          'hostCallsign',
+          'isPublic',
+          'passcodeProtected',
+          'memberCount',
+          'maxPlayers',
+          'updatedAt',
+          'expiresAt'
+        ])
+        && data.keys().hasAll([
+          'roomCode',
+          'roomName',
+          'hostUid',
+          'hostCallsign',
+          'isPublic',
+          'passcodeProtected',
+          'memberCount',
+          'maxPlayers',
+          'updatedAt',
+          'expiresAt'
+        ])
+        && data.roomCode == roomCode
+        && isValidRoomCode(data.roomCode)
+        && isValidDisplayName(data.roomName, 1, 48)
+        && validString(data.hostUid, 1, 128)
+        && isValidDisplayName(data.hostCallsign, 1, 24)
+        && data.isPublic == true
+        && data.passcodeProtected is bool
+        && data.maxPlayers is int && data.maxPlayers >= 2 && data.maxPlayers <= 16
+        && data.memberCount is int && data.memberCount >= 0 && data.memberCount <= data.maxPlayers
+        && data.updatedAt is timestamp
+        && data.expiresAt is timestamp;
+    }
+
+    function isValidUserRoom(data, userId) {
+      return data.keys().hasOnly(['roomCode', 'createdAt', 'updatedAt', 'expiresAt'])
+        && data.keys().hasAll(['roomCode', 'createdAt', 'updatedAt', 'expiresAt'])
+        && isValidRoomCode(data.roomCode)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.expiresAt is timestamp;
+    }
+
+    function hasValidPasscodeForJoin(roomCode, peerData) {
+      return get(/databases/$(database)/documents/rooms/$(roomCode)).data.get('passcodeProtected', false) != true
+        || (
+          'joinHash' in peerData
+          && exists(/databases/$(database)/documents/rooms/$(roomCode)/lock/config)
+          && isNotExpired(get(/databases/$(database)/documents/rooms/$(roomCode)/lock/config).data)
+          && peerData.joinHash == get(/databases/$(database)/documents/rooms/$(roomCode)/lock/config).data.passcodeHash
+        );
+    }
+
+    // Owner-scoped private bookmarks
+    match /users/{userId}/bookmarks/{bookmarkId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidBookmark(request.resource.data, userId);
+      allow update: if isOwner(userId)
+        && isValidBookmark(request.resource.data, userId)
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isOwner(userId);
+    }
+
+    // Owner-scoped private custom tours
+    match /users/{userId}/tours/{tourId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidTour(request.resource.data, userId);
+      allow update: if isOwner(userId)
+        && isValidTour(request.resource.data, userId)
+        && request.resource.data.ownerUid == resource.data.ownerUid;
+      allow delete: if isOwner(userId);
+    }
+
+    // Opt-in read-only shareable custom tours
+    match /publicTours/{shareId} {
+      allow get: if resource.data.isPublic == true;
+      allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidTour(request.resource.data, request.auth.uid)
+        && request.resource.data.isPublic == true;
+      allow update: if isSignedIn()
+        && resource.data.ownerUid == request.auth.uid
+        && isValidTour(request.resource.data, request.auth.uid)
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.isPublic == true;
+      allow delete: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+    }
+
+    // Host-written public rooms directory index (no salts, no PII, freshness lives in client query)
+    match /publicRooms/{roomCode} {
+      allow get: if isSignedIn() && isValidRoomCode(roomCode) && resource.data.isPublic == true;
+      allow list: if isSignedIn() && resource.data.isPublic == true;
+      allow create: if isSignedIn()
+        && isValidRoomCode(roomCode)
+        && isValidPublicRoom(request.resource.data, roomCode)
+        && request.resource.data.hostUid == request.auth.uid
+        && existsAfter(/databases/$(database)/documents/rooms/$(roomCode))
+        && getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.get('hostUid', '') == request.auth.uid
+        && getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.get('isPublic', false) == true;
+      allow update: if isSignedIn()
+        && isValidRoomCode(roomCode)
+        && isValidPublicRoom(request.resource.data, roomCode)
+        && request.resource.data.roomCode == resource.data.roomCode
+        && existsAfter(/databases/$(database)/documents/rooms/$(roomCode))
+        && (
+          request.auth.uid == getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.get('hostUid', '')
+          || (
+            resource.data.hostUid == request.auth.uid
+            && isRoomMember(roomCode)
+            && request.resource.data.hostUid == getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.get('hostUid', '')
+          )
+        );
+      allow delete: if isSignedIn()
+        && isValidRoomCode(roomCode)
+        && (
+          resource.data.hostUid == request.auth.uid
+          || (
+            exists(/databases/$(database)/documents/rooms/$(roomCode))
+            && getRoomHost(roomCode) == request.auth.uid
+          )
+          || !isNotExpired(resource.data)
+        );
+    }
+
+    // Owner-scoped active room pointer (one active hosted room per UID; expired pointers do not lock users out)
+    match /userRooms/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create, update: if isOwner(userId)
+        && isValidUserRoom(request.resource.data, userId)
+        && existsAfter(/databases/$(database)/documents/rooms/$(request.resource.data.roomCode))
+        && getAfter(/databases/$(database)/documents/rooms/$(request.resource.data.roomCode)).data.get('hostUid', '') == userId;
+      allow delete: if isOwner(userId);
+    }
+
+    // Serverless collaborative exploration rooms keyed by uppercase 4-10 char code
+    match /rooms/{roomCode} {
+      allow get: if isSignedIn() && isValidRoomCode(roomCode);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidRoomCode(roomCode)
+        && isValidRoom(request.resource.data, roomCode)
+        && request.resource.data.hostUid == request.auth.uid
+        && request.resource.data.leaderPeerId in [request.auth.uid, 'none']
+        && 'memberCount' in request.resource.data
+        && request.resource.data.memberCount == 1
+        && 'roomName' in request.resource.data
+        && 'isPublic' in request.resource.data
+        && 'maxPlayers' in request.resource.data
+        && 'expiresAt' in request.resource.data
+        && request.resource.data.expiresAt > request.time
+        && canCreateRoomForUser(request.auth.uid);
+      allow update: if isSignedIn()
+        && isValidRoomCode(roomCode)
+        && isValidRoom(request.resource.data, roomCode)
+        && request.resource.data.roomCode == resource.data.roomCode
+        && (
+          // Branch A: Non-member atomic join (increment memberCount by +1, <= maxPlayers)
+          (
+            isNotExpired(resource.data)
+            && !exists(/databases/$(database)/documents/rooms/$(roomCode)/peers/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/rooms/$(roomCode)/peers/$(request.auth.uid))
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberCount', 'updatedAt'])
+            && request.resource.data.get('memberCount', 0) == resource.data.get('memberCount', 0) + 1
+            && request.resource.data.get('memberCount', 0) <= resource.data.get('maxPlayers', 16)
+          )
+          // Branch B: Member clean leave (decrement memberCount by -1, >= 0)
+          || (
+            isRoomMember(roomCode)
+            && !existsAfter(/databases/$(database)/documents/rooms/$(roomCode)/peers/$(request.auth.uid))
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberCount', 'updatedAt'])
+            && (
+              (resource.data.get('memberCount', 1) > 0 && request.resource.data.get('memberCount', 0) == resource.data.get('memberCount', 1) - 1)
+              || (resource.data.get('memberCount', 1) == 0 && request.resource.data.get('memberCount', 0) == 0)
+            )
+          )
+          // Branch C: Host updates, reconciliation (memberCount 0..maxPlayers), TTL refresh, and clean host handoff
+          || (
+            isRoomMember(roomCode)
+            && resource.data.get('hostUid', '') == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'hostUid',
+              'roomName',
+              'isPublic',
+              'maxPlayers',
+              'memberCount',
+              'leaderPeerId',
+              'presenterLocked',
+              'simJd',
+              'speedDaysPerSec',
+              'isPlaying',
+              'viewMode',
+              'selectedId',
+              'laserActive',
+              'laserLabel',
+              'laserColor',
+              'laserTargetX',
+              'laserTargetY',
+              'laserTargetZ',
+              'laserOriginX',
+              'laserOriginY',
+              'laserOriginZ',
+              'updatedAt',
+              'expiresAt'
+            ])
+            && (
+              request.resource.data.hostUid == resource.data.hostUid
+              || exists(/databases/$(database)/documents/rooms/$(roomCode)/peers/$(request.resource.data.hostUid))
+            )
+          )
+          // Branch E1: Tour presenter claim/lock (NEVER modifies hostUid)
+          || (
+            isRoomMember(roomCode)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'leaderPeerId',
+              'presenterLocked',
+              'updatedAt'
+            ])
+            && request.resource.data.hostUid == resource.data.get('hostUid', '')
+            && request.resource.data.leaderPeerId in [request.auth.uid, 'none']
+          )
+          // Branch E2: Stale-host takeover (only when host peer is missing or stale > 2m)
+          || (
+            isRoomMember(roomCode)
+            && resource.data.get('hostUid', '') != request.auth.uid
+            && request.resource.data.hostUid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'hostUid',
+              'leaderPeerId',
+              'presenterLocked',
+              'updatedAt'
+            ])
+            && (
+              !exists(/databases/$(database)/documents/rooms/$(roomCode)/peers/$(resource.data.get('hostUid', '_none_')))
+              || isStaleLastSeen(get(/databases/$(database)/documents/rooms/$(roomCode)/peers/$(resource.data.get('hostUid', '_none_'))).data)
+            )
+          )
+          // Shared laser pointer updates by any room member
+          || (
+            isRoomMember(roomCode)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'laserActive',
+              'laserLabel',
+              'laserColor',
+              'laserTargetX',
+              'laserTargetY',
+              'laserTargetZ',
+              'laserOriginX',
+              'laserOriginY',
+              'laserOriginZ',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isSignedIn()
+        && isValidRoomCode(roomCode)
+        && (
+          (isRoomMember(roomCode) && resource.data.get('hostUid', '') == request.auth.uid)
+          || !isNotExpired(resource.data)
+        );
+
+      match /lock/{lockId} {
+        allow read: if false;
+        allow create: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && lockId == 'config'
+          && isValidLock(request.resource.data)
+          && existsAfter(/databases/$(database)/documents/rooms/$(roomCode))
+          && getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.get('hostUid', '') == request.auth.uid
+          && getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.get('passcodeProtected', false) == true;
+        allow update: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && lockId == 'config'
+          && isValidLock(request.resource.data)
+          && getRoomHost(roomCode) == request.auth.uid
+          && isRoomMember(roomCode);
+        allow delete: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && lockId == 'config'
+          && (
+            !exists(/databases/$(database)/documents/rooms/$(roomCode))
+            || !isNotExpired(get(/databases/$(database)/documents/rooms/$(roomCode)).data)
+            || (isRoomMember(roomCode) && getRoomHost(roomCode) == request.auth.uid)
+          );
+      }
+
+      match /peers/{peerUid} {
+        allow get: if isValidRoomCode(roomCode)
+          && isValidId(peerUid)
+          && isRoomMember(roomCode);
+        allow list: if isValidRoomCode(roomCode) && isRoomMember(roomCode);
+        allow create: if isOwner(peerUid)
+          && isValidRoomCode(roomCode)
+          && isValidId(peerUid)
+          && isValidPeer(request.resource.data, peerUid)
+          && (
+            // Host creating peer atomically alongside new room creation
+            (
+              !exists(/databases/$(database)/documents/rooms/$(roomCode))
+              && existsAfter(/databases/$(database)/documents/rooms/$(roomCode))
+              && getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.get('hostUid', '') == peerUid
+              && getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.get('memberCount', 0) == 1
+            )
+            // Joiner entering an existing unexpired room atomically with memberCount + 1
+            || (
+              exists(/databases/$(database)/documents/rooms/$(roomCode))
+              && isNotExpired(get(/databases/$(database)/documents/rooms/$(roomCode)).data)
+              && existsAfter(/databases/$(database)/documents/rooms/$(roomCode))
+              && getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.get('memberCount', 0)
+                == get(/databases/$(database)/documents/rooms/$(roomCode)).data.get('memberCount', 0) + 1
+              && getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.get('memberCount', 0)
+                <= getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.get('maxPlayers', 16)
+              && hasValidPasscodeForJoin(roomCode, request.resource.data)
+            )
+          );
+        allow update: if isOwner(peerUid)
+          && isRoomMember(roomCode)
+          && isValidRoomCode(roomCode)
+          && isValidId(peerUid)
+          && isValidPeer(request.resource.data, peerUid)
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.joinedAt == resource.data.joinedAt
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'callsign',
+            'tier',
+            'targetLabel',
+            'exoplanetName',
+            'exoplanetMode',
+            'camX',
+            'camY',
+            'camZ',
+            'targetX',
+            'targetY',
+            'targetZ',
+            'shipActive',
+            'shipHull',
+            'shipBoosting',
+            'lastSeenAt',
+            'expiresAt'
+          ]);
+        // Branch B (self clean delete) OR Branch D (host stale-peer prune > 2m)
+        allow delete: if isValidRoomCode(roomCode)
+          && isValidId(peerUid)
+          && isRoomMember(roomCode)
+          && (
+            isOwner(peerUid)
+            || (
+              getRoomHost(roomCode) == request.auth.uid
+              && isStaleLastSeen(resource.data)
+            )
+          );
+      }
+
+      match /waypoints/{wpId} {
+        allow get: if isValidRoomCode(roomCode) && isValidId(wpId) && isRoomMember(roomCode);
+        allow list: if isValidRoomCode(roomCode) && isRoomMember(roomCode);
+        allow create: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidId(wpId)
+          && isValidWaypoint(request.resource.data)
+          && isRoomMember(roomCode);
+        allow update: if false;
+        allow delete: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidId(wpId)
+          && isRoomMember(roomCode)
+          && (
+            resource.data.authorUid == request.auth.uid
+            || getRoomHost(roomCode) == request.auth.uid
+          );
+      }
+
+      match /messages/{msgId} {
+        allow get: if isValidRoomCode(roomCode) && isValidId(msgId) && isRoomMember(roomCode);
+        allow list: if isValidRoomCode(roomCode) && isRoomMember(roomCode);
+        allow create: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidId(msgId)
+          && isValidMessage(request.resource.data)
+          && isRoomMember(roomCode);
+        allow update: if false;
+        allow delete: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidId(msgId)
+          && isRoomMember(roomCode)
+          && getRoomHost(roomCode) == request.auth.uid;
+      }
+    }
+  }
+}

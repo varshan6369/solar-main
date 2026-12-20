@@ -1,0 +1,200 @@
+@import "tailwindcss";
+
+@theme {
+  --breakpoint-xs: 30rem;
+  --font-display: "Outfit", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  :root {
+    --ease-spring-in: cubic-bezier(0.22, 1.24, 0.36, 1.02);
+    --ease-spring-out: cubic-bezier(0.32, 0, 0.67, 0);
+    --ease-opacity-in: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #05070d;
+    color: #f1f5f9;
+    font-family: var(--font-sans);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom precision range slider */
+input[type="range"].celestial-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].celestial-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(148, 163, 184, 0.22);
+}
+
+input[type="range"].celestial-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #38bdf8;
+  border: 2px solid #0b101b;
+  margin-top: -5px;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+input[type="range"].celestial-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+
+input[type="range"].celestial-slider:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 4px;
+}
+
+/* Near-Transparent Ultra-Clear Borderless Glassmorphism Tokens (compositor-isolated for 4K) */
+.glass-panel {
+  background: rgba(255, 255, 255, 0.045);
+  backdrop-filter: blur(8px) saturate(125%);
+  -webkit-backdrop-filter: blur(8px) saturate(125%);
+  border: none;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+  transform: translateZ(0);
+}
+
+.glass-panel-elevated {
+  background: rgba(12, 16, 26, 0.18);
+  backdrop-filter: blur(11px) saturate(130%);
+  -webkit-backdrop-filter: blur(11px) saturate(130%);
+  border: none;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.24);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+  transform: translateZ(0);
+}
+
+.glass-bar {
+  background: rgba(255, 255, 255, 0.03);
+  backdrop-filter: blur(8px) saturate(120%);
+  -webkit-backdrop-filter: blur(8px) saturate(120%);
+  border: none;
+  box-shadow: none;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+  transform: translateZ(0);
+}
+
+.glass-segment {
+  background: rgba(0, 0, 0, 0.12);
+  border: none;
+  box-shadow: none;
+}
+
+.glass-control {
+  background: rgba(255, 255, 255, 0.06);
+  border: none;
+  box-shadow: none;
+  transition: background-color 160ms ease, color 160ms ease, opacity 160ms ease;
+}
+
+.glass-control:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.glass-control-active {
+  background: rgba(255, 255, 255, 0.2);
+  border: none;
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.glass-control-amber {
+  background: rgba(251, 191, 36, 0.2);
+  border: none;
+  color: #fef3c7;
+  box-shadow: none;
+}
+
+.glass-bottom-bar {
+  background: linear-gradient(
+    180deg,
+    rgba(16, 20, 36, 0.44) 0%,
+    rgba(6, 8, 16, 0.58) 100%
+  );
+  backdrop-filter: blur(12px) saturate(150%);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 -12px 36px rgba(0, 0, 0, 0.36);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.72);
+  transform: translateZ(0);
+}
+
+.glass-divider {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  .glass-panel {
+    background: rgba(66, 72, 84, 0.86);
+  }
+  .glass-panel-elevated {
+    background: rgba(74, 80, 92, 0.9);
+  }
+  .glass-bar {
+    background: rgba(60, 66, 78, 0.88);
+  }
+  .glass-bottom-bar {
+    background: rgba(7, 10, 20, 0.92);
+  }
+}
+
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glass-control,
+  input[type="range"].celestial-slider::-webkit-slider-thumb {
+    transition: none;
+  }
+}
+
+/* Thin subtle scrollbar inside drawers and modals */
+.inspector-scroll::-webkit-scrollbar,
+.helios-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.inspector-scroll::-webkit-scrollbar-track,
+.helios-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.inspector-scroll::-webkit-scrollbar-thumb,
+.helios-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 9999px;
+}
+.inspector-scroll::-webkit-scrollbar-thumb:hover,
+.helios-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.46);
+}

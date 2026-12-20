@@ -1,0 +1,8 @@
+{
+  "name": "Remix Helios — 3D Solar System Explorer",
+  "description": "Interactive 3D heliocentric solar system learning demo showing real-time J2000.0 planetary positions, orbital mechanics, and detailed planetary telemetry.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
